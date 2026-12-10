@@ -31,7 +31,8 @@
     sl.value = Math.min(ed.sugs.length, Math.round(a.duration / (ed.cuts.length > 1 ? 600 : 180)));
     $("#c-sug-n").textContent = sl.value;
     ed.view = { start: 0, span: Math.min(a.duration, 300) };
-    $("#c-status").textContent = `${fmt(a.duration)} · ${ed.gaps.length} quiet gaps found`;
+    $("#c-status").textContent = `${fmt(a.duration)} · ${ed.gaps.length} quiet gaps · ${ed.sugs.length} possible song changes`
+      + (a.loop ? ` · the mix starts over at ${fmt(a.loop)}` : "");
     renderTable(); draw();
   };
 
@@ -65,7 +66,8 @@
 
   /* ---------- drawing ---------- */
   function setup(c) {
-    const dpr = window.devicePixelRatio || 1, h = c.getAttribute("height") * 1;
+    const dpr = window.devicePixelRatio || 1;
+    const h = +(c.dataset.h ||= c.getAttribute("height"));     // CSS height; the attribute becomes bitmap pixels
     if (c.width !== Math.round(c.clientWidth * dpr)) { c.width = Math.round(c.clientWidth * dpr); c.height = h * dpr; c.style.height = h + "px"; }
     const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, c.clientWidth, h);
     return [g, c.clientWidth, h];
