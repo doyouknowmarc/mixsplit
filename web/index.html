@@ -104,7 +104,7 @@
   <section class="section wrap" id="cutter" hidden aria-labelledby="cut-title">
     <div class="section-heading">
       <div><p class="eyebrow">EDIT CUTS</p><h2 id="cut-title">Album</h2></div>
-      <p><strong>Click</strong> to listen from there · <strong>double-click</strong> or <kbd>C</kbd> to cut ·
+      <p><strong>Click</strong> to listen from there · click a dashed <strong>suggestion</strong> to accept it · <strong>double-click</strong> or <kbd>C</kbd> to cut ·
         <strong>drag</strong> a marker to move it · <kbd>Del</kbd> removes it · <kbd>Space</kbd> play/pause ·
         scroll to zoom, <kbd>Shift</kbd>+scroll to move.</p>
     </div>
@@ -112,7 +112,12 @@
       <button class="button small" id="c-play" type="button">▶ Play</button>
       <span class="c-time" id="c-time">0:00.0</span>
       <span class="spacer"></span>
-      <label class="check"><input type="checkbox" id="c-snap" checked> Snap new cuts to quiet gaps</label>
+      <label class="sug-range" title="Places where the audio dips: likely song changes, best first">
+        Suggestions <input type="range" id="c-sug" min="0" max="0" value="0"> <span id="c-sug-n">0</span></label>
+      <button class="button outline small" id="c-sug-next" type="button" title="Listen to the next suggestion (N)">Next ›</button>
+      <button class="button outline small" id="c-sug-all" type="button">Accept shown</button>
+      <span class="spacer"></span>
+      <label class="check"><input type="checkbox" id="c-snap" checked> Snap to gaps</label>
       <button class="button outline small" id="c-zoom-out" type="button" aria-label="Zoom out">−</button>
       <button class="button outline small" id="c-zoom-in" type="button" aria-label="Zoom in">+</button>
       <button class="button outline small" id="c-add" type="button">Cut at playhead</button>

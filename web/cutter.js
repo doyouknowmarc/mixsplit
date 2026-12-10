@@ -3,7 +3,7 @@
    drag a marker to move it, Delete removes it. Uses $, esc, fmt, api from app.js. */
 (() => {
   const ed = {
-    album: null, duration: 0, peaks: [], gaps: [], cuts: [],
+    album: null, duration: 0, peaks: [], gaps: [], cuts: [], sugs: [],
     view: { start: 0, span: 300 }, sel: -1, drag: null, dupTimer: null,
   };
   const audioEl = $("#c-audio"), detail = $("#c-detail"), overview = $("#c-overview");
@@ -25,6 +25,11 @@
     audioEl.src = `/api/mix?album=${encodeURIComponent(album.name)}`;
     const a = await api(`/api/analysis?album=${encodeURIComponent(album.name)}`);
     ed.duration = a.duration; ed.peaks = a.peaks; ed.gaps = a.gaps.map(([s, e]) => (s + e) / 2);
+    ed.sugs = a.suggestions || [];
+    const sl = $("#c-sug"); sl.max = ed.sugs.length;
+    // about one suggestion per three minutes; fewer if the tracklist already set the cuts
+    sl.value = Math.min(ed.sugs.length, Math.round(a.duration / (ed.cuts.length > 1 ? 600 : 180)));
+    $("#c-sug-n").textContent = sl.value;
     ed.view = { start: 0, span: Math.min(a.duration, 300) };
     $("#c-status").textContent = `${fmt(a.duration)} · ${ed.gaps.length} quiet gaps found`;
     renderTable(); draw();
@@ -47,6 +52,13 @@
     if (!$("#c-snap").checked) return t;
     let best = t, bd = SNAP;
     ed.gaps.forEach((g) => { const d = Math.abs(g - t); if (d < bd) { bd = d; best = g; } });
+    return best;
+  };
+  const shownSugs = () => ed.sugs.slice(0, +$("#c-sug").value)
+    .filter((s) => !ed.cuts.some((c) => Math.abs(c.start - s.t) < 4)).sort((a, b) => a.t - b.t);
+  const sugAt = (x) => {
+    let best = null, bd = 6;
+    shownSugs().forEach((s) => { const d = Math.abs(xOf(s.t) - x); if (d < bd) { bd = d; best = s; } });
     return best;
   };
   const segEnd = (i) => (i + 1 < ed.cuts.length ? ed.cuts[i + 1].start : ed.duration);
@@ -80,6 +92,8 @@
       if (!c.include) { g.fillStyle = line; g.globalAlpha = .7; g.fillRect(x, 0, ((segEnd(i) - c.start) / ed.duration) * w, h); g.globalAlpha = 1; }
       if (i) { g.fillStyle = ink; g.fillRect(x, 0, 1, h); }
     });
+    g.fillStyle = css("--ok");
+    shownSugs().forEach((s) => g.fillRect((s.t / ed.duration) * w, h - 7, 1.5, 7));
     g.strokeStyle = ink; g.lineWidth = 1.5;
     g.strokeRect((ed.view.start / ed.duration) * w, 1, Math.max(3, (ed.view.span / ed.duration) * w), h - 2);
     g.fillStyle = warn; g.fillRect((audioEl.currentTime / ed.duration) * w, 0, 2, h);
@@ -94,6 +108,18 @@
     g.fillStyle = css("--ok"); g.globalAlpha = .35;     // quiet gaps
     ed.gaps.forEach((t) => { const x = xOf(t); if (x >= 0 && x <= w) g.fillRect(x - 1, h - 6, 3, 6); });
     g.globalAlpha = 1;
+    // suggestions: dashed, with a "+" tab at the bottom
+    g.strokeStyle = css("--ok"); g.fillStyle = css("--ok"); g.lineWidth = 1.5; g.setLineDash([4, 4]);
+    shownSugs().forEach((s) => {
+      const x = xOf(s.t); if (x < 0 || x > w) return;
+      g.globalAlpha = 0.35 + 0.65 * s.score;
+      g.beginPath(); g.moveTo(x, 16); g.lineTo(x, h - 14); g.stroke();
+      g.fillRect(x - 7, h - 14, 14, 14);
+    });
+    g.setLineDash([]); g.globalAlpha = 1;
+    g.fillStyle = css("--paper"); g.font = "bold 12px Arial"; g.textAlign = "center"; g.textBaseline = "middle";
+    shownSugs().forEach((s) => { const x = xOf(s.t); if (x >= 0 && x <= w) g.fillText("+", x, h - 7); });
+    g.textAlign = "left";
     g.font = "11px ui-monospace, Menlo, monospace"; g.textBaseline = "top";
     ed.cuts.forEach((c, i) => {
       const x = xOf(c.start); if (x < -40 || x > w + 2) return;
@@ -160,8 +186,8 @@
   });
 
   /* ---------- editing ---------- */
-  function addCut(t) {
-    t = snap(t);
+  function addCut(t, exact = false) {
+    if (!exact) t = snap(t);
     if (ed.cuts.some((c) => Math.abs(c.start - t) < MIN_GAP) || t <= 0 || t >= ed.duration) return;
     const i = ed.cuts.findIndex((c) => c.start > t);
     const at = i === -1 ? ed.cuts.length : i;
@@ -195,7 +221,7 @@
     if (i > 0) { ed.sel = i; detail.setPointerCapture(e.pointerId); renderTable(); draw(); }
   });
   detail.addEventListener("pointermove", (e) => {
-    if (!ed.drag) { detail.style.cursor = markerAt(e.offsetX) > 0 ? "ew-resize" : "crosshair"; return; }
+    if (!ed.drag) { detail.style.cursor = markerAt(e.offsetX) > 0 ? "ew-resize" : sugAt(e.offsetX) ? "copy" : "crosshair"; return; }
     if (ed.drag.i < 1 || Math.abs(e.offsetX - ed.drag.x0) < 3) return;
     ed.drag.moved = true;
     const i = ed.drag.i, lo = ed.cuts[i - 1].start + MIN_GAP, hi = segEnd(i) - MIN_GAP;
@@ -206,7 +232,11 @@
     const d = ed.drag; ed.drag = null;
     if (!d) return;
     if (d.moved) { renderTable(); return; }
-    if (d.i < 1) { ed.sel = -1; renderTable(); seek(tOf(e.offsetX), true); }
+    if (d.i < 1) {
+      const s = sugAt(e.offsetX);
+      if (s) { addCut(s.t, true); return; }
+      ed.sel = -1; renderTable(); seek(tOf(e.offsetX), true);
+    }
   });
   detail.addEventListener("dblclick", (e) => { if (markerAt(e.offsetX) < 1) addCut(tOf(e.offsetX)); });
   detail.addEventListener("wheel", (e) => {
@@ -220,6 +250,21 @@
     ed.view.start = t - ed.view.span / 2; clampView(); seek(t, !audioEl.paused);
   });
 
+  $("#c-sug").addEventListener("input", (e) => { $("#c-sug-n").textContent = e.target.value; draw(); });
+  function nextSug() {
+    const now = audioEl.currentTime + 3, s = shownSugs().find((x) => x.t > now) || shownSugs()[0];
+    if (s) seek(Math.max(0, s.t - 4), true);      // start a little before, to hear the change
+  }
+  $("#c-sug-next").addEventListener("click", nextSug);
+  $("#c-sug-all").addEventListener("click", () => {
+    const list = shownSugs(); if (!list.length) return;
+    list.forEach((s) => {
+      const i = ed.cuts.findIndex((c) => c.start > s.t), at = i === -1 ? ed.cuts.length : i;
+      ed.cuts.splice(at, 0, { start: s.t, title: `Song ${at + 1}`, include: true, dup: null });
+    });
+    ed.sel = -1; refresh(); checkDupes();
+    $("#c-status").textContent = `Added ${list.length} cuts: listen through them and name the songs`;
+  });
   $("#c-play").addEventListener("click", () => (audioEl.paused ? audioEl.play() : audioEl.pause()));
   $("#c-zoom-in").addEventListener("click", () => zoom(0.5));
   $("#c-zoom-out").addEventListener("click", () => zoom(2));
@@ -240,6 +285,7 @@
     if (e.key === " " && e.target.closest?.("button, input")) return;     // let Space press the focused button
     if (e.key === " ") { e.preventDefault(); audioEl.paused ? audioEl.play() : audioEl.pause(); }
     else if (e.key === "c" || e.key === "C") addCut(audioEl.currentTime);
+    else if (e.key === "n" || e.key === "N") nextSug();
     else if ((e.key === "Delete" || e.key === "Backspace") && ed.sel > 0) { e.preventDefault(); removeCut(ed.sel); }
     else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();

@@ -56,20 +56,116 @@ def to_mp3(src: str | Path, dst: str | Path, title: str,
         raise RuntimeError(f"ffmpeg failed converting {src}")
 
 
-def peaks(path: str | Path, buckets: int) -> list[int]:
-    """Loudest sample per bucket (0-100), from a 1 kHz mono decode — enough for a waveform."""
+RATE = 1000          # Hz of the mono decode used for the waveform and cut suggestions
+
+
+def decode(path: str | Path):
+    """The whole file as 16-bit mono samples at RATE Hz: small (7 MB for 2 h) and fast."""
     import array
     r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path),
-                        "-ac", "1", "-ar", "1000", "-f", "s16le", "-"], capture_output=True, check=True)
+                        "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"], capture_output=True, check=True)
     a = array.array("h"); a.frombytes(r.stdout[: len(r.stdout) // 2 * 2])
-    n = len(a)
+    return a
+
+
+def peaks(samples, buckets: int) -> list[int]:
+    """Loudest sample per bucket, 0-100: enough to draw a waveform."""
+    n = len(samples)
     if not n:
         return [0] * buckets
     out = []
     for i in range(buckets):
-        sl = a[i * n // buckets: max(i * n // buckets + 1, (i + 1) * n // buckets)]
+        sl = samples[i * n // buckets: max(i * n // buckets + 1, (i + 1) * n // buckets)]
         out.append(min(100, round(max(max(sl), -min(sl)) / 327.67)))
     return out
+
+
+def suggest_cuts(samples, spacing: float = 30.0, context: int = 15) -> list[dict]:
+    """Likely song boundaries: places where the audio drops well below the loudness
+    around it (a fade, a breath, a real pause). Best first, each with a 0-1 score.
+
+    Mixes are often crossfaded, so there is no true silence to find; instead every local
+    dip is scored by how deep it is under the median level of the ±`context` seconds
+    around it and by how long it stays at least 10 dB down. Pauses inside a song score
+    too, so these are suggestions to listen to, not answers."""
+    import math
+    step = RATE // 10                                            # 0.1 s frames
+    db = []
+    for i in range(0, len(samples) - step + 1, step):
+        fr = samples[i:i + step]
+        db.append(10 * math.log10(max(1.0, sum(x * x for x in fr) / step)))
+    n = len(db)
+    if n < 600:
+        return []
+    sm = [sum(db[max(0, i - 2):i + 3]) / len(db[max(0, i - 2):i + 3]) for i in range(n)]
+    blocks = [statistics.median(db[i:i + 10]) for i in range(0, n, 10)]
+    level = [statistics.median(blocks[max(0, j - context):j + context + 1]) for j in range(len(blocks))]
+    lvl = lambda i: level[min(i // 10, len(level) - 1)]
+    found = []
+    for i in range(2, n - 2):
+        if not (sm[i] <= sm[i - 1] and sm[i] < sm[i + 1]):
+            continue
+        dip = lvl(i) - sm[i]
+        if dip < 6:
+            continue
+        a = b = i
+        while a > 0 and i - a < 100 and sm[a - 1] < lvl(i) - 10:
+            a -= 1
+        while b < n - 1 and b - i < 100 and sm[b + 1] < lvl(i) - 10:
+            b += 1
+        score = (min(dip, 40) / 40 + min((b - a + 1) / 10, 3) / 3) / 2
+        found.append((score, i / 10))
+    found.sort(reverse=True)
+    out: list[tuple[float, float]] = []
+    for score, t in found:
+        if 20 <= t <= n / 10 - 20 and all(abs(t - u) >= spacing for _, u in out):
+            out.append((score, t))
+    return [{"t": round(t, 1), "score": round(sc, 3)} for sc, t in out]
+
+
+def _levels(samples, frame: int) -> list[float]:
+    import math
+    return [10 * math.log10(max(1.0, sum(x * x for x in samples[i:i + frame]) / frame))
+            for i in range(0, len(samples) - frame + 1, frame)]
+
+
+def _corr(a: list[float], b: list[float]) -> float:
+    ma, mb = statistics.fmean(a), statistics.fmean(b)
+    num = sum((x - ma) * (y - mb) for x, y in zip(a, b))
+    den = (sum((x - ma) ** 2 for x in a) * sum((y - mb) ** 2 for y in b)) ** 0.5
+    return num / den if den else 0.0
+
+
+def find_loop(samples, min_at: float = 600.0) -> float | None:
+    """Where the mix starts over, in seconds, or None.
+
+    Many compilations play their playlist two or three times to reach a round length.
+    Five two-minute stretches of the loudness curve (from 0:30 on) are each compared with
+    every later position. Each stretch votes for the time shifts where it matches with a
+    correlation of 0.85 or more; the smallest shift that at least three stretches agree
+    on is where the mix starts over. Voting copes with a first song that was swapped or
+    crossfaded differently the second time round. The result is refined to 0.1 s."""
+    sec = _levels(samples, RATE)
+    starts = [30, 150, 270, 390, 510]
+    if len(sec) < min_at + starts[-1] + 240:
+        return None
+    votes: list[list[int]] = []
+    for st in starts:
+        pat = sec[st:st + 120]
+        cs = {o: _corr(pat, sec[st + o:st + o + 120]) for o in range(int(min_at), len(sec) - st - 120)}
+        votes.append([o for o, c in cs.items() if c >= 0.85
+                      and c >= cs.get(o - 1, -1) and c >= cs.get(o + 1, -1)])
+    shifts = sorted({o for v in votes for o in v})
+    agreed = [o for o in shifts if sum(any(abs(o - x) <= 2 for x in v) for v in votes) >= 3]
+    if not agreed:
+        return None
+    at = agreed[0]
+    fine = _levels(samples, RATE // 10)
+    ok = [st for st, v in zip(starts, votes) if any(abs(at - x) <= 2 for x in v)]
+    p2 = fine[ok[0] * 10: ok[0] * 10 + 600]
+    off = max(range(at * 10 - 20, at * 10 + 21),
+              key=lambda o: _corr(p2, fine[ok[0] * 10 + o: ok[0] * 10 + o + 600]))
+    return round(off / 10, 1)
 
 
 def silences(path: str | Path, noise_db: int = -40, min_len: float = 0.5) -> list[tuple[float, float]]:
@@ -81,14 +177,16 @@ def silences(path: str | Path, noise_db: int = -40, min_len: float = 0.5) -> lis
     return list(zip(starts, ends))
 
 
-def plan(entries: list[Entry], total: float, gaps: list[tuple[float, float]]) -> list[Track]:
+def plan(entries: list[Entry], total: float, gaps: list[tuple[float, float]],
+         loop: float | None = None) -> list[Track]:
     """Turn tracklist entries into cut points.
 
     - entries at/after the end of the audio are dropped (noted on the result)
     - each start is nudged to the middle of the nearest quiet gap within SNAP_WINDOW
     - very short pieces are glued to the previous track
-    - a last track that runs far longer than the others (many mixes loop the
-      playlist after the last song) is ended at the first quiet gap after it
+    - if the mix starts over at `loop` (see find_loop), the last song ends there;
+      otherwise a last track that runs far longer than the others is ended at the
+      first real pause after it
     """
     mids = [(a + b) / 2 for a, b in gaps]
     dropped = [e for e in entries if e.start >= total - 1]
@@ -111,7 +209,13 @@ def plan(entries: list[Entry], total: float, gaps: list[tuple[float, float]]) ->
             continue
         tracks.append(Track(len(tracks) + 1, e.title, starts[i], end))
 
-    if len(tracks) >= 3:
+    if loop and tracks and tracks[-1].start + MIN_TRACK < loop < tracks[-1].end:
+        last = tracks[-1]
+        last.notes.append(f"the mix starts over at {fmt(loop)}: this song ends there")
+        tracks.append(Track(len(tracks) + 1, REST, loop, last.end,
+                            notes=["the same mix again from the top; left out"]))
+        last.end = loop
+    elif len(tracks) >= 3:
         typical = statistics.median(t.length for t in tracks[:-1])
         last = tracks[-1]
         if last.length > max(3 * typical, 10 * 60):

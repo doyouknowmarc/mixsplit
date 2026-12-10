@@ -127,6 +127,9 @@ tr.off td.title { text-decoration: line-through; }
 kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid var(--line); padding: 0 4px; }
 .cut-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .cut-toolbar .spacer { flex: 1; }
+.sug-range { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.sug-range input { width: 140px; accent-color: var(--ink); }
+.sug-range span { font: 12px ui-monospace, Menlo, monospace; min-width: 2.5em; }
 .c-time { font: 13px ui-monospace, Menlo, monospace; min-width: 90px; }
 .wave { display: block; width: 100%; background: var(--soft); border: 1px solid var(--line); touch-action: none; }
 .wave.overview { cursor: pointer; margin-bottom: 8px; }

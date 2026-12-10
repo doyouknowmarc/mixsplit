@@ -86,3 +86,27 @@ class NameTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Suggest(unittest.TestCase):
+    def test_finds_dips_between_loud_parts(self):
+        import array, math
+        rate = audio.RATE
+        def tone(sec, amp):
+            return [int(amp * math.sin(i * 0.9)) for i in range(int(sec * rate))]
+        # three "songs" of 100 s with 1.5 s fades to near-silence between them
+        s = tone(100, 8000) + tone(1.5, 40) + tone(100, 8000) + tone(1.5, 40) + tone(100, 8000)
+        sug = audio.suggest_cuts(array.array("h", s))
+        top = sorted(x["t"] for x in sug[:2])
+        self.assertAlmostEqual(top[0], 100.75, delta=1.0)
+        self.assertAlmostEqual(top[1], 202.25, delta=1.0)
+
+
+class Loop(unittest.TestCase):
+    def test_finds_where_the_mix_starts_over(self):
+        import array, random
+        rnd = random.Random(7)
+        amps = [rnd.choice([500, 2000, 6000, 12000]) for _ in range(700)]   # one level per second
+        once = [a if i % 2 else -a for a in amps for i in range(audio.RATE)]
+        self.assertAlmostEqual(audio.find_loop(array.array("h", once + once)), 700, delta=0.5)
+        self.assertIsNone(audio.find_loop(array.array("h", once + once[::-1])))

@@ -22,6 +22,9 @@ DEFAULT_ROOT = Path(os.environ.get("MIXSPLIT_LIBRARY", Path.home() / "Music" / "
 Progress = Callable[[str, float], None]          # (step, 0..1)
 
 
+ANALYSIS_VERSION = 4
+
+
 class Library:
     def __init__(self, root: Path = DEFAULT_ROOT):
         self.root = Path(root).expanduser()
@@ -56,13 +59,14 @@ class Library:
     # ---- planning ----------------------------------------------------------
     def preview(self, tracklist_text: str, total: float | None, album: str,
                 gaps: list[tuple[float, float]] | None = None,
-                overrides: dict[int, bool] | None = None) -> list[audio.Track]:
+                overrides: dict[int, bool] | None = None,
+                loop: float | None = None) -> list[audio.Track]:
         """Cut plan with duplicate flags. Without audio yet (total/gaps unknown) the
         times are taken as written."""
         entries = tracklist.parse(tracklist_text)
         if total is None:
             total = (entries[-1].start + 600) if entries else 0
-        tracks = audio.plan(entries, total, gaps or [])
+        tracks = audio.plan(entries, total, gaps or [], loop)
         known = self.known_titles(exclude_album=album)
         for t in tracks:
             t.duplicate_of = dedupe.find_duplicate(t.title, known)
@@ -91,14 +95,16 @@ class Library:
             audio.to_mp3(video, mp3, album, lambda p: progress("convert", p))
         progress("convert", 1)
 
-        log("Looking for the quiet gaps between songs")
+        log("Looking for quiet gaps, likely song changes and a repeat of the mix")
         progress("analyse", 0.1)
-        total = audio.duration(mp3)
-        gaps = audio.silences(mp3)
+        a = self.analysis(album)
+        total, gaps = a["duration"], [tuple(g) for g in a["gaps"]]
+        if a.get("loop"):
+            log(f"The mix starts over at {audio.fmt(a['loop'])}")
         progress("analyse", 1)
 
         with self._lock:
-            tracks = self.preview(tracklist_text, total, album, gaps, overrides)
+            tracks = self.preview(tracklist_text, total, album, gaps, overrides, a.get("loop"))
             self._write_songs(album, mp3, tracks, progress, log)
             record = {
                 "name": album, "url": url, "video_id": meta.get("id"),
@@ -137,17 +143,19 @@ class Library:
         log(f"Done: {len(keep)} songs in {out}")
 
     def analysis(self, album: str, buckets: int = 20000) -> dict:
-        """Waveform peaks (0-100) and quiet gaps of an album's full MP3, cached."""
+        """Waveform peaks (0-100), quiet gaps and suggested cut points of an album's
+        full MP3. Cached next to the library; recomputed when the MP3 changes."""
         mp3 = self.audio_dir / f"{album}.mp3"
         cache = self.root / ".cache" / f"{album}.json"
-        stamp = mp3.stat().st_mtime
+        stamp = [mp3.stat().st_mtime, ANALYSIS_VERSION]
         if cache.exists():
             data = json.loads(cache.read_text())
             if data.get("stamp") == stamp and len(data.get("peaks", [])) == buckets:
                 return data
-        total = audio.duration(mp3)
-        data = {"stamp": stamp, "duration": total,
-                "peaks": audio.peaks(mp3, buckets), "gaps": audio.silences(mp3)}
+        samples = audio.decode(mp3)
+        data = {"stamp": stamp, "duration": audio.duration(mp3),
+                "peaks": audio.peaks(samples, buckets), "gaps": audio.silences(mp3),
+                "suggestions": audio.suggest_cuts(samples), "loop": audio.find_loop(samples)}
         cache.parent.mkdir(exist_ok=True)
         cache.write_text(json.dumps(data))
         return data
