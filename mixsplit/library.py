@@ -66,7 +66,7 @@ class Library:
         known = self.known_titles(exclude_album=album)
         for t in tracks:
             t.duplicate_of = dedupe.find_duplicate(t.title, known)
-            t.include = t.duplicate_of is None
+            t.include = t.duplicate_of is None and t.silent <= audio.MAX_SILENCE
             if overrides and t.n in overrides:
                 t.include = overrides[t.n]
             if t.include:

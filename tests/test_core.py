@@ -51,7 +51,7 @@ class DedupeTests(unittest.TestCase):
 class PlanTests(unittest.TestCase):
     def test_snap_drop_and_trim(self):
         es = tracklist.parse("0:00 A\n3:00 B\n6:00 C\n9:00 D\n70:00 Beyond")
-        gaps = [(181.0, 183.0), (358.0, 359.0), (750.0, 751.0)]     # C sits 1.5 s early
+        gaps = [(181.0, 183.0), (358.0, 359.0), (600.0, 600.4), (750.0, 751.0)]  # C 1.5 s early; 600 s: quiet bar
         tracks = audio.plan(es, total=60 * 60, gaps=gaps)
         self.assertEqual([t.title for t in tracks], ["A", "B", "C", "D"])
         self.assertAlmostEqual(tracks[1].start, 182.0)
@@ -64,6 +64,16 @@ class PlanTests(unittest.TestCase):
         # "B" lasts only 10 s: it is glued to A, and C keeps its own title
         self.assertEqual([t.title for t in tracks], ["A", "C", "D"])
         self.assertEqual(tracks[0].end, 190)
+
+
+class BrokenTrackTests(unittest.TestCase):
+    def test_mostly_silent_track_is_flagged(self):
+        es = tracklist.parse("0:00 A\n3:00 B\n6:00 C")
+        gaps = [(360 + i * 10 + 3, 360 + i * 10 + 10) for i in range(18)]   # 3 s sound, 7 s silence
+        tracks = audio.plan(es, total=540, gaps=gaps)
+        self.assertGreater(tracks[2].silent, 0.6)
+        self.assertTrue(any("silence" in n for n in tracks[2].notes))
+        self.assertEqual(tracks[0].silent, 0)
 
 
 class NameTests(unittest.TestCase):

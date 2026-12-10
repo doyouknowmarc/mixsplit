@@ -12,6 +12,7 @@ from .tracklist import Entry
 
 SNAP_WINDOW = 5.0     # move a cut to a quiet gap at most this far away (seconds)
 MIN_TRACK = 20.0      # shorter pieces are glued to the previous track
+MAX_SILENCE = 0.4     # a "song" that is more than 40 % silence is broken (muted, chopped up)
 
 
 @dataclass
@@ -21,6 +22,7 @@ class Track:
     start: float
     end: float
     duplicate_of: str | None = None
+    silent: float = 0.0          # share of the track that is silence
     include: bool = True
     notes: list[str] = field(default_factory=list)
 
@@ -96,13 +98,19 @@ def plan(entries: list[Entry], total: float, gaps: list[tuple[float, float]]) ->
         typical = statistics.median(t.length for t in tracks[:-1])
         last = tracks[-1]
         if last.length > max(3 * typical, 10 * 60):
-            after = [m for m in mids if m > last.start + 60]
+            # the song's own end: a real pause (>= 1 s), not a quiet bar in the middle
+            earliest = last.start + max(60.0, 0.5 * typical)
+            after = [(a + b) / 2 for a, b in gaps if b - a >= 1.0 and (a + b) / 2 > earliest]
             if after:
                 cut = after[0]
                 last.notes.append(f"audio runs {fmt(last.length)} past this song's start; "
                                   f"cut at the first quiet gap ({fmt(cut - last.start)})")
                 last.end = cut
     for t in tracks:
+        quiet = sum(max(0.0, min(b, t.end) - max(a, t.start)) for a, b in gaps)
+        t.silent = round(quiet / t.length, 3) if t.length else 0.0
+        if t.silent > MAX_SILENCE:
+            t.notes.append(f"{t.silent:.0%} silence: the audio is muted or chopped up here, left out")
         t.start, t.end = round(t.start, 3), round(t.end, 3)
     if dropped and tracks:
         tracks[-1].notes.append("after the end of the audio, skipped: "

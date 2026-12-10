@@ -73,10 +73,15 @@ def make_handler(lib: Library, jobs: Jobs):
             n = int(self.headers.get("Content-Length") or 0)
             return json.loads(self.rfile.read(n) or b"{}")
 
+        def _local_host(self) -> bool:
+            # refuse other host names pointing at us (DNS rebinding)
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            return host in ("127.0.0.1", "localhost")
+
         def _same_origin(self) -> bool:
             # only our own page may call the API (blocks other sites in the browser)
             origin = self.headers.get("Origin")
-            return origin is None or origin == f"http://{self.headers.get('Host')}"
+            return self._local_host() and (origin is None or origin == f"http://{self.headers.get('Host')}")
 
         def _file(self, path: Path):
             size = path.stat().st_size
@@ -113,6 +118,8 @@ def make_handler(lib: Library, jobs: Jobs):
 
         # ---- routes ----------------------------------------------------
         def do_GET(self):
+            if not self._local_host():
+                return self._json({"error": "unknown host"}, 403)
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if u.path == "/api/library":

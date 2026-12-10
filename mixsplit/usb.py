@@ -11,8 +11,8 @@ from typing import Callable
 WINDOWS_OK = {"msdos": "FAT32", "exfat": "exFAT"}
 
 
-def _plist(*args: str) -> dict:
-    r = subprocess.run(["diskutil", *args, "-plist"], capture_output=True)
+def _plist(verb: str, *args: str) -> dict:
+    r = subprocess.run(["diskutil", verb, "-plist", *args], capture_output=True)
     return plistlib.loads(r.stdout) if r.returncode == 0 and r.stdout else {}
 
 
