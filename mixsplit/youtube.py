@@ -9,6 +9,7 @@ from typing import Callable
 
 from . import tracklist
 
+AUDIO = "(ba[ext=m4a][format_note*=default][format_note!*=original]/ba[ext=m4a])"
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️‍⭐⬆↔-⇿]+")
 
 
@@ -65,7 +66,12 @@ def download(url: str, dest_dir: Path, name: str,
     if target.exists():
         return target
     cmd = ["yt-dlp", "--no-playlist", "--newline", "--no-part",
-           "-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format", "mp4",
+           # 1080p is plenty to keep a video of a music mix; 4K mixes are 3+ GB.
+           # Audio: some uploads carry dozens of language tracks, and the one tagged
+           # "original" can be chopped up (3 s music, 7 s silence) to dodge
+           # matching. Prefer the track YouTube plays by default that isn't that one.
+           "-f", "bv*[height<=1080][ext=mp4]+" + AUDIO + "/b[height<=1080][ext=mp4]/b",
+           "--merge-output-format", "mp4",
            "--progress-template", "download:PCT %(progress._percent_str)s",
            "-o", str(dest_dir / f"{name}.%(ext)s"), url]
     # video and audio come down as two streams; report them as 0-50 % and 50-100 %

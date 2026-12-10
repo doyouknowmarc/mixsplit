@@ -69,7 +69,9 @@ async function preview() {
   $("#summary").innerHTML = "— " + bits.join(" · ");
   $("#album-hint").textContent = p.exists ? "An album with this name exists and will be replaced." : "";
   $("#album-hint").className = p.exists ? "hint warn" : "hint";
-  $("#add-btn").disabled = kept === 0;
+  const none = p.tracks.length === 0;
+  $("#add-btn").textContent = none ? "Download only (cut later)" : "Download & split";
+  $("#add-btn").disabled = !none && kept === 0;
 }
 
 $("#preview").addEventListener("change", (e) => {
@@ -103,25 +105,31 @@ $("#add-btn").addEventListener("click", async () => {
       url: $("#url").value.trim(), album: $("#album").value, tracklist: $("#tracklist").value,
       keep_video: $("#keep-video").checked, overrides: state.overrides,
     });
-    watchJob(job, $("#add-job"), () => { btn.disabled = false; loadLibrary(); });
+    watchJob(job, $("#add-job"), async (j) => {
+      btn.disabled = false; await loadLibrary();
+      const a = state.library.find((x) => x.name === j.result);
+      if (a && !a.tracks.length) window.openCutter(a);       // nothing split yet: cut it by hand
+    });
   } catch (err) { btn.disabled = false; alert(err.message); }
 });
 
 /* ---------- 2. library ---------- */
+window.loadLibrary = loadLibrary;
 async function loadLibrary() {
   const lib = await api("/api/library");
   state.library = lib.albums;
   $("#lib-root").innerHTML = `Saved in <code>${esc(lib.root)}</code>:<br>Video/ · Audio/ · Songs/`;
   const box = $("#albums");
   box.innerHTML = lib.albums.length ? lib.albums.map((a) => {
-    const kept = a.tracks.filter((t) => t.include), skipped = a.tracks.length - kept.length;
+    const kept = a.tracks.filter((t) => t.include), skipped = a.tracks.filter((t) => !t.include && t.duplicate_of).length;
     let i = 0;
     return `<article class="album">
       <div class="album-head">
         <div><h3>${esc(a.name)}</h3>
-          <p class="album-meta">${kept.length} songs${skipped ? ` · ${skipped} duplicates left out` : ""} · added ${esc(a.added)} ·
+          <p class="album-meta">${a.tracks.length ? `${kept.length} songs` : "whole mix, not cut yet"}${skipped ? ` · ${skipped} duplicates left out` : ""} · added ${esc(a.added)} ·
             <a href="${esc(a.url)}" target="_blank" rel="noopener">source ↗</a></p></div>
-        <button class="button outline small" data-remove="${esc(a.name)}">Remove</button>
+        <div class="album-actions"><button class="button small" data-edit="${esc(a.name)}">Edit cuts</button>
+          <button class="button outline small" data-remove="${esc(a.name)}">Remove</button></div>
       </div>
       <details><summary>Show songs +</summary><ol class="tracks">${a.tracks.map((t) => {
         if (t.include) i++;
@@ -137,6 +145,8 @@ async function loadLibrary() {
 
 $("#albums").addEventListener("click", async (e) => {
   const play = e.target.closest("button.play"), rm = e.target.closest("[data-remove]");
+  const edit = e.target.closest("[data-edit]");
+  if (edit) { window.openCutter(state.library.find((a) => a.name === edit.dataset.edit)); return; }
   if (play) {
     const player = $("#player");
     const src = `/api/song?album=${encodeURIComponent(play.dataset.album)}&file=${encodeURIComponent(play.dataset.file)}`;

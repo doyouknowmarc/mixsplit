@@ -100,6 +100,42 @@
     </div>
   </section>
 
+  <!-- EDIT CUTS -->
+  <section class="section wrap" id="cutter" hidden aria-labelledby="cut-title">
+    <div class="section-heading">
+      <div><p class="eyebrow">EDIT CUTS</p><h2 id="cut-title">Album</h2></div>
+      <p><strong>Click</strong> to listen from there · <strong>double-click</strong> or <kbd>C</kbd> to cut ·
+        <strong>drag</strong> a marker to move it · <kbd>Del</kbd> removes it · <kbd>Space</kbd> play/pause ·
+        scroll to zoom, <kbd>Shift</kbd>+scroll to move.</p>
+    </div>
+    <div class="cut-toolbar">
+      <button class="button small" id="c-play" type="button">▶ Play</button>
+      <span class="c-time" id="c-time">0:00.0</span>
+      <span class="spacer"></span>
+      <label class="check"><input type="checkbox" id="c-snap" checked> Snap new cuts to quiet gaps</label>
+      <button class="button outline small" id="c-zoom-out" type="button" aria-label="Zoom out">−</button>
+      <button class="button outline small" id="c-zoom-in" type="button" aria-label="Zoom in">+</button>
+      <button class="button outline small" id="c-add" type="button">Cut at playhead</button>
+      <button class="button outline small" id="c-del" type="button" disabled>Remove cut</button>
+    </div>
+    <canvas id="c-overview" class="wave overview" height="44" aria-label="Whole mix: click to jump"></canvas>
+    <canvas id="c-detail" class="wave detail" height="150" aria-label="Zoomed waveform with cut markers"></canvas>
+    <div class="c-scale"><span id="c-from"></span><span id="c-span"></span><span id="c-to"></span></div>
+    <div class="table-wrap segs">
+      <table id="c-table">
+        <thead><tr><th scope="col"><span class="sr">Keep</span></th><th scope="col">#</th><th scope="col">Start</th><th scope="col">Length</th><th scope="col">Title</th><th scope="col"><span class="sr">Play</span></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button class="button outline" id="c-close" type="button">Close</button>
+      <span class="muted" id="c-status"></span>
+      <button class="button" id="c-save" type="button">Save &amp; cut songs</button>
+    </div>
+    <pre class="log" id="c-log" hidden></pre>
+    <audio id="c-audio" preload="metadata"></audio>
+  </section>
+
   <!-- 3. USB -->
   <section class="section wrap" id="usb" aria-labelledby="usb-title">
     <div class="section-heading">
@@ -126,5 +162,6 @@
   <p><a href="https://github.com/doyouknowmarc/mixsplit">GitHub</a></p>
 </footer>
 <script src="app.js"></script>
+<script src="cutter.js"></script>
 </body>
 </html>

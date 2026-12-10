@@ -66,7 +66,8 @@ class Library:
         known = self.known_titles(exclude_album=album)
         for t in tracks:
             t.duplicate_of = dedupe.find_duplicate(t.title, known)
-            t.include = t.duplicate_of is None and t.silent <= audio.MAX_SILENCE
+            t.include = (t.duplicate_of is None and t.silent <= audio.MAX_SILENCE
+                         and t.title != audio.REST)
             if overrides and t.n in overrides:
                 t.include = overrides[t.n]
             if t.include:
@@ -98,23 +99,7 @@ class Library:
 
         with self._lock:
             tracks = self.preview(tracklist_text, total, album, gaps, overrides)
-            out = self.songs_dir / album
-            shutil.rmtree(out, ignore_errors=True)
-            out.mkdir(parents=True)
-            keep = [t for t in tracks if t.include]
-            for i, t in enumerate(keep, 1):
-                name = f"{i:02d} - {youtube.safe_name(t.title)}.mp3"
-                audio.cut(mp3, out / name, t.start, t.end, {
-                    "title": t.title, "album": album, "track": f"{i}/{len(keep)}"})
-                t.file = name                                   # type: ignore[attr-defined]
-                progress("split", i / max(1, len(keep)))
-                log(f"  {i:02d}  {audio.fmt(t.start):>7}  {t.title}")
-            for t in tracks:
-                if not t.include:
-                    log(f"  skipped duplicate: {t.title}  (= {t.duplicate_of})")
-                for note in t.notes:
-                    log(f"  note on “{t.title}”: {note}")
-
+            self._write_songs(album, mp3, tracks, progress, log)
             record = {
                 "name": album, "url": url, "video_id": meta.get("id"),
                 "source_title": meta.get("title"), "duration": total,
@@ -126,8 +111,78 @@ class Library:
         if not keep_video:
             video.unlink(missing_ok=True)
         progress("split", 1)
-        log(f"Done: {len(keep)} songs in {out}")
         return record
+
+    # ---- cutting -----------------------------------------------------------
+    def _write_songs(self, album: str, mp3: Path, tracks: list[audio.Track],
+                     progress: Progress = lambda s, p: None,
+                     log: Callable[[str], None] = print) -> None:
+        out = self.songs_dir / album
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        keep = [t for t in tracks if t.include]
+        for i, t in enumerate(keep, 1):
+            name = f"{i:02d} - {youtube.safe_name(t.title) or 'Track'}.mp3"
+            audio.cut(mp3, out / name, t.start, t.end, {
+                "title": t.title, "album": album, "track": f"{i}/{len(keep)}"})
+            t.file = name                                       # type: ignore[attr-defined]
+            progress("split", i / max(1, len(keep)))
+            log(f"  {i:02d}  {audio.fmt(t.start):>7}  {t.title}")
+        for t in tracks:
+            if not t.include:
+                why = f"= {t.duplicate_of}" if t.duplicate_of else "unticked"
+                log(f"  left out: {t.title}  ({why})")
+            for note in t.notes:
+                log(f"  note on “{t.title}”: {note}")
+        log(f"Done: {len(keep)} songs in {out}")
+
+    def analysis(self, album: str, buckets: int = 20000) -> dict:
+        """Waveform peaks (0-100) and quiet gaps of an album's full MP3, cached."""
+        mp3 = self.audio_dir / f"{album}.mp3"
+        cache = self.root / ".cache" / f"{album}.json"
+        stamp = mp3.stat().st_mtime
+        if cache.exists():
+            data = json.loads(cache.read_text())
+            if data.get("stamp") == stamp and len(data.get("peaks", [])) == buckets:
+                return data
+        total = audio.duration(mp3)
+        data = {"stamp": stamp, "duration": total,
+                "peaks": audio.peaks(mp3, buckets), "gaps": audio.silences(mp3)}
+        cache.parent.mkdir(exist_ok=True)
+        cache.write_text(json.dumps(data))
+        return data
+
+    def save_cuts(self, album: str, cuts: list[dict], log: Callable[[str], None] = print) -> dict:
+        """cuts: [{"start": s, "title": str, "include": bool}] — used exactly as given.
+        Each song runs to the next cut; the last one to the end of the mix."""
+        rec = self.album(album)
+        if rec is None:
+            raise KeyError(album)
+        mp3 = self.audio_dir / f"{album}.mp3"
+        total = rec.get("duration") or audio.duration(mp3)
+        cuts = sorted((c for c in cuts if 0 <= float(c["start"]) < total), key=lambda c: float(c["start"]))
+        known = self.known_titles(exclude_album=album)
+        tracks = []
+        for i, c in enumerate(cuts):
+            end = float(cuts[i + 1]["start"]) if i + 1 < len(cuts) else total
+            t = audio.Track(i + 1, (c.get("title") or f"Track {i + 1}").strip(),
+                            round(float(c["start"]), 3), round(end, 3))
+            t.duplicate_of = None if t.title == audio.REST else dedupe.find_duplicate(t.title, known)
+            t.include = bool(c.get("include", True))
+            if t.include:
+                known.append((t.title, f"{album} #{t.n}"))
+            tracks.append(t)
+        with self._lock:
+            self._write_songs(album, mp3, tracks, log=log)
+            rec["tracks"] = [{**asdict(t), "file": getattr(t, "file", None)} for t in tracks]
+            rec["tracklist"] = "\n".join(f"{tracklist.fmt_time(t.start)} {t.title}" for t in tracks)
+            rec["duration"] = total
+            self._save([rec if a["name"] == album else a for a in self.albums()])
+        return rec
+
+    def duplicates(self, album: str, titles: list[str]) -> list[str | None]:
+        known = self.known_titles(exclude_album=album)
+        return [dedupe.find_duplicate(t, known) for t in titles]
 
     def remove(self, name: str, files: bool = True) -> None:
         with self._lock:

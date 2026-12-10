@@ -53,10 +53,11 @@ class PlanTests(unittest.TestCase):
         es = tracklist.parse("0:00 A\n3:00 B\n6:00 C\n9:00 D\n70:00 Beyond")
         gaps = [(181.0, 183.0), (358.0, 359.0), (600.0, 600.4), (750.0, 751.0)]  # C 1.5 s early; 600 s: quiet bar
         tracks = audio.plan(es, total=60 * 60, gaps=gaps)
-        self.assertEqual([t.title for t in tracks], ["A", "B", "C", "D"])
+        self.assertEqual([t.title for t in tracks], ["A", "B", "C", "D", audio.REST])
         self.assertAlmostEqual(tracks[1].start, 182.0)
         self.assertAlmostEqual(tracks[2].start, 358.5)
         self.assertAlmostEqual(tracks[3].end, 750.5)                 # looped tail cut off
+        self.assertEqual((tracks[4].start, tracks[4].end), (750.5, 3600))
         self.assertTrue(any("Beyond" in n for n in tracks[-1].notes))
 
     def test_tiny_piece_is_merged(self):

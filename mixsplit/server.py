@@ -132,6 +132,17 @@ def make_handler(lib: Library, jobs: Jobs):
             if u.path == "/api/jobs":
                 return self._json([{k: v for k, v in j.items() if k != "log"}
                                    for j in jobs.items.values()])
+            if u.path == "/api/analysis":
+                album = q.get("album", [""])[0]
+                if lib.album(album) is None:
+                    return self._json({"error": "no such album"}, 404)
+                return self._json(lib.analysis(album))
+            if u.path == "/api/mix":
+                album = q.get("album", [""])[0]
+                p = (lib.audio_dir / f"{album}.mp3").resolve()
+                if lib.audio_dir.resolve() in p.parents and p.is_file():
+                    return self._file(p)
+                return self._json({"error": "not found"}, 404)
             if u.path == "/api/song":
                 album, name = q.get("album", [""])[0], q.get("file", [""])[0]
                 p = (lib.songs_dir / album / name).resolve()
@@ -190,6 +201,12 @@ def make_handler(lib: Library, jobs: Jobs):
                         log(f"Copied {n} new file(s) to {mount}")
                         return n
                     return self._json({"job": jobs.start("usb", Path(mount).name, copy)})
+                if u.path == "/api/cuts":
+                    log: list[str] = []
+                    rec = lib.save_cuts(b["album"], b["cuts"], log=log.append)
+                    return self._json({"album": rec, "log": log})
+                if u.path == "/api/dupes":
+                    return self._json(lib.duplicates(b["album"], b["titles"]))
                 if u.path == "/api/remove":
                     lib.remove(b["album"], files=True)
                     return self._json({"ok": True})

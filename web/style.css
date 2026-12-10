@@ -123,6 +123,22 @@ tr.off td.title { text-decoration: line-through; }
 
 .footer { display: flex; justify-content: space-between; gap: 25px; padding: 28px 0 40px; font-size: 11px; color: var(--muted); }
 
+/* cut editor */
+kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid var(--line); padding: 0 4px; }
+.cut-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.cut-toolbar .spacer { flex: 1; }
+.c-time { font: 13px ui-monospace, Menlo, monospace; min-width: 90px; }
+.wave { display: block; width: 100%; background: var(--soft); border: 1px solid var(--line); touch-action: none; }
+.wave.overview { cursor: pointer; margin-bottom: 8px; }
+.wave.detail { cursor: crosshair; }
+.c-scale { display: flex; justify-content: space-between; font: 11px ui-monospace, Menlo, monospace; color: var(--muted); margin: 4px 0 16px; }
+.segs { max-height: 360px; }
+.segs input[type=text] { padding: 5px 8px; font-size: 13px; }
+.segs tr.sel td { background: var(--soft); }
+.segs tr.off input[type=text] { text-decoration: line-through; color: var(--muted); }
+.segs td.time { cursor: pointer; }
+.album-actions { display: flex; gap: 8px; }
+
 @media (max-width: 860px) {
   .wrap { width: calc(100% - 32px); }
   .header nav { display: none; }

@@ -12,6 +12,7 @@ from .tracklist import Entry
 
 SNAP_WINDOW = 5.0     # move a cut to a quiet gap at most this far away (seconds)
 MIN_TRACK = 20.0      # shorter pieces are glued to the previous track
+REST = "(rest of the mix)"   # title of the looping tail after the last listed song
 MAX_SILENCE = 0.4     # a "song" that is more than 40 % silence is broken (muted, chopped up)
 
 
@@ -53,6 +54,22 @@ def to_mp3(src: str | Path, dst: str | Path, title: str,
                     pass
     if p.returncode:
         raise RuntimeError(f"ffmpeg failed converting {src}")
+
+
+def peaks(path: str | Path, buckets: int) -> list[int]:
+    """Loudest sample per bucket (0-100), from a 1 kHz mono decode — enough for a waveform."""
+    import array
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path),
+                        "-ac", "1", "-ar", "1000", "-f", "s16le", "-"], capture_output=True, check=True)
+    a = array.array("h"); a.frombytes(r.stdout[: len(r.stdout) // 2 * 2])
+    n = len(a)
+    if not n:
+        return [0] * buckets
+    out = []
+    for i in range(buckets):
+        sl = a[i * n // buckets: max(i * n // buckets + 1, (i + 1) * n // buckets)]
+        out.append(min(100, round(max(max(sl), -min(sl)) / 327.67)))
+    return out
 
 
 def silences(path: str | Path, noise_db: int = -40, min_len: float = 0.5) -> list[tuple[float, float]]:
@@ -103,9 +120,15 @@ def plan(entries: list[Entry], total: float, gaps: list[tuple[float, float]]) ->
             after = [(a + b) / 2 for a, b in gaps if b - a >= 1.0 and (a + b) / 2 > earliest]
             if after:
                 cut = after[0]
-                last.notes.append(f"audio runs {fmt(last.length)} past this song's start; "
-                                  f"cut at the first quiet gap ({fmt(cut - last.start)})")
-                last.end = cut
+                last.notes.append(f"the audio runs {fmt(last.length)} past this song's start; "
+                                  f"ended at the first pause ({fmt(cut - last.start)})")
+            else:
+                cut = last.start + 1.2 * typical
+                last.notes.append(f"the audio runs {fmt(last.length)} past this song's start and "
+                                  f"there is no pause: ended at a guess ({fmt(cut - last.start)}), check it")
+            tracks.append(Track(len(tracks) + 1, REST, cut, last.end,
+                                notes=["the mix repeats or continues here; left out"]))
+            last.end = cut
     for t in tracks:
         quiet = sum(max(0.0, min(b, t.end) - max(a, t.start)) for a, b in gaps)
         t.silent = round(quiet / t.length, 3) if t.length else 0.0
