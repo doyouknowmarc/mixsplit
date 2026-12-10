@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MixSplit</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23111'/%3E%3Cpath d='M7 22V10l5 7 5-7v12M21 10v12M21 16h5' stroke='%23fff' stroke-width='2.4' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="header wrap">
+  <a class="wordmark" href="#">MixSplit</a>
+  <nav aria-label="Sections">
+    <a href="#add">Add a mix</a><a href="#library">Library</a><a href="#usb">USB stick</a>
+  </nav>
+</header>
+
+<main>
+  <section class="intro wrap">
+    <p class="eyebrow">YOUTUBE MIX → ONE MP3 PER SONG → USB STICK</p>
+    <h1>Long mixes in.<br>Clean songs out.</h1>
+    <p class="lede">Paste a YouTube link. MixSplit finds the tracklist (chapters, description or a viewer's comment),
+      cuts at the quiet gaps between songs, leaves out songs you already have, and copies everything to a stick
+      that Windows, Macs and car radios can read.</p>
+  </section>
+
+  <!-- 1. ADD -->
+  <section class="section wrap" id="add" aria-labelledby="add-title">
+    <div class="section-heading">
+      <div><p class="eyebrow">STEP 1</p><h2 id="add-title">Add a mix</h2></div>
+      <p>A Mix or playlist link is fine: only the video itself is used.</p>
+    </div>
+
+    <form id="inspect-form" class="url-row">
+      <label class="sr" for="url">YouTube link</label>
+      <input id="url" type="url" required placeholder="https://www.youtube.com/watch?v=…" autocomplete="off">
+      <button class="button" id="inspect-btn">Find tracklist</button>
+    </form>
+    <p class="status" id="inspect-status" role="status"></p>
+
+    <div id="editor" hidden>
+      <article class="video-card">
+        <img id="v-thumb" alt="">
+        <div>
+          <p class="eyebrow" id="v-meta"></p>
+          <h3 id="v-title"></h3>
+          <p class="muted" id="v-source"></p>
+        </div>
+      </article>
+
+      <div class="field">
+        <label for="album">Album / folder name</label>
+        <input id="album" type="text" maxlength="80">
+        <p class="hint" id="album-hint"></p>
+      </div>
+
+      <div class="split">
+        <div class="field">
+          <label for="tracklist">Tracklist <span class="muted">— one “m:ss Title” per line, edit freely</span></label>
+          <textarea id="tracklist" spellcheck="false" rows="18"></textarea>
+        </div>
+        <div class="field">
+          <p class="label">Preview <span class="muted" id="summary"></span></p>
+          <div class="table-wrap">
+            <table id="preview">
+              <thead><tr><th scope="col"><span class="sr">Keep</span></th><th scope="col">#</th><th scope="col">Start</th><th scope="col">Length</th><th scope="col">Title</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="hint">Times are nudged to the nearest quiet gap (±5 s) when the audio is analysed.
+            Untick a song to leave it out, tick a duplicate to keep it anyway.</p>
+        </div>
+      </div>
+
+      <div class="actions">
+        <label class="check"><input type="checkbox" id="keep-video" checked> Keep the video (MP4) too</label>
+        <button class="button" id="add-btn">Download &amp; split</button>
+      </div>
+    </div>
+
+    <div class="job" id="add-job" hidden>
+      <ol class="steps">
+        <li data-step="download">Download</li><li data-step="convert">Convert to MP3</li>
+        <li data-step="analyse">Find gaps</li><li data-step="split">Cut songs</li>
+      </ol>
+      <div class="bar"><span></span></div>
+      <pre class="log" aria-live="polite"></pre>
+    </div>
+  </section>
+
+  <!-- 2. LIBRARY -->
+  <section class="section library-section" id="library" aria-labelledby="lib-title">
+    <div class="wrap">
+      <div class="section-heading">
+        <div><p class="eyebrow">STEP 2</p><h2 id="lib-title">Library</h2></div>
+        <p id="lib-root"></p>
+      </div>
+      <div id="albums"></div>
+      <audio id="player" preload="none"></audio>
+    </div>
+  </section>
+
+  <!-- 3. USB -->
+  <section class="section wrap" id="usb" aria-labelledby="usb-title">
+    <div class="section-heading">
+      <div><p class="eyebrow">STEP 3</p><h2 id="usb-title">Copy to a USB stick</h2></div>
+      <p>FAT32 and exFAT sticks work on Windows, macOS and most car radios. No hidden “._” Mac files are left behind.</p>
+    </div>
+    <div class="usb-grid">
+      <div>
+        <p class="label">Stick <button class="link" id="usb-refresh" type="button">Refresh</button></p>
+        <div id="volumes"></div>
+      </div>
+      <div>
+        <p class="label">Albums</p>
+        <div id="usb-albums"></div>
+      </div>
+    </div>
+    <div class="actions"><span></span><button class="button" id="usb-btn" disabled>Copy to stick</button></div>
+    <div class="job" id="usb-job" hidden><div class="bar"><span></span></div><pre class="log" aria-live="polite"></pre></div>
+  </section>
+</main>
+
+<footer class="footer wrap">
+  <p>MixSplit runs only on this computer. Respect the rights of the people who made the music: keep copies for personal use.</p>
+  <p><a href="https://github.com/doyouknowmarc/mixsplit">GitHub</a></p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

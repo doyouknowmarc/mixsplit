@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.DS_Store
+*.mp3
+*.mp4
+*.m4a
+*.webm
+library.json
